@@ -23,13 +23,13 @@ staramr:
   threads: 4
 
 
-# Kraken2 taxonomic classification
+# Kraken2 taxonomic classification, replace path with own
 kraken2:
   db: "/home/itry/kraken2_db"
   threads: 4
 
 
-# BLASTn sequence similarity analysis
+# BLASTn sequence similarity analysis, replace path with own
 blast:
   db: "/mnt/d/Munka/blast_db/ref_prok_rep_genomes"
   e-value: "1e-5"
@@ -37,18 +37,7 @@ blast:
   threads: 4
 
 
-# Software and database version metadata for hAMRonization
-hamronization:
-  # StarAMR and ResFinder versions
-  analysis_software_version: "0.12.3"
-  reference_database_version: "65c9ba3b680d13fe5eb13ec78bf1a4160ef4c6d7"
-
-  # RGI software version
-  rgi_software_version: "6.0.8"
-
-
-# CARD/RGI resistance gene detection
+# CARD/RGI resistance gene detection, replace path with own
 card:
-  database_version: "4.0.2"
   database_path: "/mnt/d/Munka/CARD"
   threads: 4
