@@ -9,16 +9,14 @@ include: "workflow/setup/database_config.smk"
 
 output_folder = config["all"]["output_folder"]
 scripts_dir = os.path.join(workflow.basedir, config["all"]["scripts"])
-print(config)
 
 # Read sample identifiers from the first column of the sample list.
 # The CSV file has no header, and each row represents one sample.
 sample_file = config["all"]["samplelist_fp"]
-print(sample_file)
 
 tags = list(pd.read_csv(sample_file, header=None).iloc[:, 0])
 
-# Remove Illumina sample and lane suffixes (e.g. _S51_L001) to create shorter sample names for the per-sample comparison reports.
+# Remove sequencing suffixes (e.g. _S1_L001) to create shorter report names.
 sample_names = [
     re.sub(r"_S\d+_L\d+$", "", tag)
     for tag in tags
@@ -27,48 +25,61 @@ sample_names = [
 # Create the output directory if it does not already exist.
 os.makedirs(output_folder, exist_ok=True)
 
-# Load additional Snakemake rules for AMR annotation normalization and cross-tool comparison reports.
-include: "workflow/normalization/normalization.smk"
+# Include the primary normalization, ontology, evidence, taxonomy and reporting rules.
+include: "workflow/ontology/rules.smk"
+include: "workflow/normalization/rules.smk"
+include: "workflow/evidence/rules.smk"
+include: "workflow/evidence/taxonomy/rules.smk"
+include: "workflow/comparison/rules.smk"
+include: "workflow/reporting/rules.smk"
 
 
 # Define all expected workflow outputs.
 # Snakemake uses this rule as the default target to determine which analyses and reports need to be generated.
 rule all:
+    default_target: True
     input:
         # Genome assembly and StarAMR resistance gene detection
-        scaffolds=expand(output_folder + "/{tag}_metaspades/scaffolds.fasta", tag=tags),
-        results=expand(output_folder + "/{tag}_staramr/results.xlsx", tag=tags),
+        scaffolds=expand(output_folder + "/metaspades/{tag}/scaffolds.fasta", tag=tags),
+        results=expand(output_folder + "/staramr/{tag}/results.xlsx", tag=tags),
 
-        # Combined StarAMR, Kraken2 and BLAST results for resistance-associated scaffolds
-        resistance=expand(output_folder + "/{tag}_collected_kraken_blast_results.tsv", tag=tags),
+        # Scaffold taxonomy linked to normalized AMR detections.
+        taxonomy_reports=expand(output_folder + "/taxonomy/reports/{tag}_taxonomy.tsv",tag=tags),
 
-        # Hamronized StarAMR resistance annotations
-        hamronized=expand(output_folder + "/hamronized/staramr/{tag}.tsv", tag=tags),
 
         # CARD/RGI resistance gene detection from assembled contigs and raw reads
         card_contig=expand(output_folder + "/card/contig/{tag}_RGI.txt", tag=tags),
         card_reads=expand(output_folder + "/card/reads/{tag}_RGI.gene_mapping_data.txt", tag=tags),
 
-        # Hamronized CARD/RGI annotations
-        hamronized_card_contig=expand(output_folder + "/hamronized/rgi/contig/{tag}.tsv", tag=tags),
-        hamronized_card_reads=expand(output_folder + "/hamronized/rgi/reads/{tag}.tsv", tag=tags),
 
-        # Combined Hamronization summaries across all samples, might not be necessary, just a test
-        hamronized_summary_tsv=output_folder + "/hamronized/summary/combined_report.tsv",
-        hamronized_summary_html=output_folder + "/hamronized/summary/combined_report.html",
-
-        # Individual Hamronization summaries for each sample
-        hamronized_per_sample_tsv=expand(output_folder + "/hamronized/summary/per_sample/{tag}.tsv",tag=tags),
-        hamronized_per_sample_html=expand(output_folder + "/hamronized/summary/per_sample/{tag}.html",tag=tags),
-
-        # argNorm-based ARO annotation and normalization for cross-tool comparison
+        # Initial normalization precedes independent dual-ontology annotation.
         argnorm_staramr=expand(output_folder + "/argnorm/staramr/{tag}_staramr_argnorm_resfinder.tsv",tag=tags),
         argnorm_rgi_contig=expand(output_folder + "/argnorm/rgi/contig/{tag}_rgi_argnorm_contig.tsv",tag=tags),
         argnorm_rgi_reads=expand(output_folder + "/argnorm/rgi/reads/{tag}_rgi_argnorm_reads.tsv",tag=tags),
 
-        # Final per-sample Excel reports comparing AMR detection methods
-        comparison_report=expand(output_folder + "/comparison/reports/{sample}/AMR_cross_tool_comparison.xlsx",sample=sample_names),
-        evidence_report=expand(output_folder + "/comparison/reports/{sample}/AMR_detection_evidence.xlsx",sample=sample_names)
+        # Shared analytical evidence tables for each sample
+        analytical_scaffolds=expand(output_folder + "/analytical/{tag}/scaffolds.tsv", tag=tags),
+        analytical_blast=expand(output_folder + "/analytical/{tag}/blast_alignments.tsv", tag=tags),
+        analytical_alleles=expand(output_folder + "/analytical/{tag}/reference_alleles.tsv", tag=tags),
+        analytical_staramr=expand(output_folder + "/analytical/{tag}/staramr_evidence.tsv", tag=tags),
+        analytical_rgi_contig=expand(output_folder + "/analytical/{tag}/rgi_contig_evidence.tsv", tag=tags),
+        analytical_rgi_reads_alleles=expand(output_folder + "/analytical/{tag}/rgi_reads_allele_evidence.tsv", tag=tags),
+        analytical_rgi_reads_genes=expand(output_folder + "/analytical/{tag}/rgi_reads_gene_evidence.tsv", tag=tags),
+        analytical_rgi_reads_mapping=expand(output_folder + "/analytical/{tag}/rgi_reads_mapping_summary.tsv", tag=tags),
+        analytical_rgi_reads_omitted=expand(output_folder + "/analytical/{tag}/rgi_reads_omitted_references.tsv", tag=tags),
+
+        # Extended AMR-associated scaffold and taxonomy evidence
+        analytical_scaffold_evidence=expand(output_folder + "/analytical/{tag}/scaffold_evidence.tsv", tag=tags),
+        analytical_blast_evidence=expand(output_folder + "/analytical/{tag}/blast_alignment_evidence.tsv", tag=tags),
+        analytical_amr_blast_associations=expand(output_folder + "/analytical/{tag}/amr_blast_associations.tsv", tag=tags),
+        analytical_detection_taxonomy=expand(output_folder + "/analytical/{tag}/detection_taxonomy_summary.tsv", tag=tags),
+
+        # Integrated per-sample ontology evidence
+        ontology_evidence=expand(output_folder + "/analytical/{tag}/ontology_evidence.json", tag=tags),
+
+        # Generate the final per-sample workbook and its redundancy audit.
+        amr_review=expand(output_folder + "/comparison/reports/{sample}/AMR_review.xlsx", sample=sample_names),
+        amr_review_audit=expand(output_folder + "/comparison/reports/{sample}/AMR_review.redundancy.tsv", sample=sample_names)
 
 
 # Assemble paired-end sequencing reads into scaffolds using metaSPAdes.
@@ -80,8 +91,8 @@ rule metaspades:
 
     output:
         # Store the assembly directory and the resulting scaffolds FASTA file.
-        metaspades=directory("{output_folder}/{tag}_metaspades"),
-        scaffolds="{output_folder}/{tag}_metaspades/scaffolds.fasta"
+        metaspades=directory("{output_folder}/metaspades/{tag}"),
+        scaffolds="{output_folder}/metaspades/{tag}/scaffolds.fasta"
 
     threads:
         # Use the number of threads specified under metaspades in config.yaml.
@@ -101,14 +112,14 @@ rule metaspades:
 rule staramr:
     input:
         # Use the scaffolds generated by metaSPAdes.
-        metaspades = "{output_folder}/{tag}_metaspades/scaffolds.fasta"
+        metaspades = "{output_folder}/metaspades/{tag}/scaffolds.fasta"
 
     output:
         # Save StarAMR results, including the Excel report and ResFinder hits.
-        # Should upgrade with PointFinder later.
-        staramr = directory("{output_folder}/{tag}_staramr/"),
-        results = "{output_folder}/{tag}_staramr/results.xlsx",
-        resfinder = "{output_folder}/{tag}_staramr/resfinder.tsv"
+        # Only StarAMR ResFinder hits feed the current comparison; PointFinder support remains pending.
+        staramr = directory("{output_folder}/staramr/{tag}/"),
+        results = "{output_folder}/staramr/{tag}/results.xlsx",
+        resfinder = "{output_folder}/staramr/{tag}/resfinder.tsv"
 
     threads:
         # Read the number of threads from config.yaml.
@@ -116,7 +127,8 @@ rule staramr:
 
     shell:
         """
-        rm -rf "{output.staramr}"
+        # StarAMR requires its output directory not to exist.
+        rm -rf -- "{output.staramr}"
         staramr search \
             -o "{output.staramr}" \
             "{input.metaspades}" \
@@ -124,60 +136,88 @@ rule staramr:
         """
 
 
+# Track stable loaded CARD resources used by both RGI analyses.
+# Generated search indexes remain managed by RGI.
 
-# Convert StarAMR ResFinder results into the standardized AMR reporting format using hAMRonization.
-rule hamronize_staramr:
-    input:
-        # ResFinder resistance gene detections produced by StarAMR.
-        resfinder = "{output_folder}/{tag}_staramr/resfinder.tsv"
-
-    output:
-        # Standardized TSV file for each sample.
-        "{output_folder}/hamronized/staramr/{tag}.tsv"
-
-    params:
-        # Record the automatically detected StarAMR and ResFinder versions.
-        software_version = config["hamronization"]["analysis_software_version"],
-        database_version = config["hamronization"]["reference_database_version"],
-
-        # Header template used when no resistance genes are detected.
-        empty_header = os.path.join(scripts_dir, "hamronized_empty_header.tsv")
-
-    shell:
-        """
-        if [ "$(wc -l < "{input.resfinder}")" -le 1 ]; then
-            cp "{params.empty_header}" "{output}"
-        else
-            conda run --no-capture-output -n hamronization \
-                hamronize staramr \
-                "{input.resfinder}" \
-                --format tsv \
-                --output "{output}" \
-                --analysis_software_version {params.software_version} \
-                --reference_database_version {params.database_version}
-        fi
-        """
+from functools import lru_cache as _rgi_reference_cache
 
 
+@_rgi_reference_cache(maxsize=None)
+def rgi_detection_resource_files(mode):
+    from pathlib import Path
 
-# Identify antimicrobial resistance genes in assembled scaffolds using CARD's Resistance Gene Identifier (RGI).
+    root = Path(
+        os.path.expandvars(config["card"]["database_path"])
+    ).expanduser().resolve() / "localDB"
+
+    files = [
+        root / "card.json",
+        root / "loaded_databases.json",
+    ]
+
+    if mode == "reads":
+        files.append(root / "card_reference.fasta")
+    elif mode != "contig":
+        raise ValueError(f"Unknown RGI analysis mode: {mode}")
+
+    for path in files:
+        if not path.is_file() or path.stat().st_size == 0:
+            raise ValueError(
+                f"Missing or empty loaded CARD resource: {path}"
+            )
+
+    return tuple(str(path) for path in files)
+
+
+@_rgi_reference_cache(maxsize=None)
+def rgi_detection_resource_identity(mode):
+    import hashlib
+    import json
+    from pathlib import Path
+
+    records = []
+
+    for filename in rgi_detection_resource_files(mode):
+        path = Path(filename)
+
+        with path.open("rb") as handle:
+            checksum = hashlib.file_digest(
+                handle, "sha256"
+            ).hexdigest()
+
+        records.append({
+            "path": str(path),
+            "sha256": checksum,
+        })
+
+    encoded = json.dumps(
+        records, sort_keys=True
+    ).encode("utf-8")
+
+    return hashlib.sha256(encoded).hexdigest()
+
+
+# Identify AMR determinants in assembled scaffolds using RGI.
 rule rgi_contig:
     input:
+        card_resources=lambda wildcards: rgi_detection_resource_files("contig"),
         # Use the scaffolds generated by metaSPAdes.
-        scaffolds = "{output_folder}/{tag}_metaspades/scaffolds.fasta"
+        scaffolds = "{output_folder}/metaspades/{tag}/scaffolds.fasta"
     output:
         # Store the RGI resistance gene detection results.
-        "{output_folder}/card/contig/{tag}_RGI.txt"
+        "{output_folder}/card/contig/{tag}_RGI.txt",
+        "{output_folder}/card/contig/{tag}_RGI.json"
     threads:
         # Read the number of threads from config.yaml.
         config["card"]["threads"]
     params:
+        card_resource_identity=lambda wildcards: rgi_detection_resource_identity("contig"),
         # Directory containing the local CARD database.
         card_dir = config["card"]["database_path"],
 
         # Absolute path to the original assembly file.
         input_scaffolds = lambda wc: os.path.abspath(
-            os.path.join(output_folder, f"{wc.tag}_metaspades", "scaffolds.fasta")
+            os.path.join(output_folder, "metaspades", wc.tag, "scaffolds.fasta")
         ),
 
         # Temporary symbolic link used to access the assembly while running RGI from the CARD database directory.
@@ -215,17 +255,29 @@ rule rgi_contig:
 # Identify antimicrobial resistance genes directly from paired-end reads using CARD/RGI's read-mapping workflow (RGI bwt with KMA).
 rule rgi_reads:
     input:
+        card_resources=lambda wildcards: rgi_detection_resource_files("reads"),
         # Use the original paired-end FASTQ files for each sample.
         r1 = lambda wc: os.path.join(config["all"]["input_fp"], f"{wc.tag}_1.fastq.gz"),
         r2 = lambda wc: os.path.join(config["all"]["input_fp"], f"{wc.tag}_2.fastq.gz")
     output:
-        # Gene-level mapping results and allele-level mapping statistics.
+        # Retain native gene, allele, KMA and mapping files required for downstream evidence.
         gene_mapping = "{output_folder}/card/reads/{tag}_RGI.gene_mapping_data.txt",
-        allele_mapping = "{output_folder}/card/reads/{tag}_RGI.allele_mapping_data.txt"
+        allele_mapping = "{output_folder}/card/reads/{tag}_RGI.allele_mapping_data.txt",
+        allele_json = "{output_folder}/card/reads/{tag}_RGI.allele_mapping_data.json",
+        kma_results = "{output_folder}/card/reads/{tag}_RGI.temp.sam.temp.res",
+        kma_consensus = "{output_folder}/card/reads/{tag}_RGI.temp.sam.temp.fsa",
+        kma_alignment = "{output_folder}/card/reads/{tag}_RGI.temp.sam.temp.aln",
+        kma_vcf = "{output_folder}/card/reads/{tag}_RGI.temp.sam.temp.vcf.gz",
+        coverage_histogram = "{output_folder}/card/reads/{tag}_RGI.coverage_all_positions.temp.txt",
+        idxstats = "{output_folder}/card/reads/{tag}_RGI.temp.txt",
+        overall_mapping_stats = "{output_folder}/card/reads/{tag}_RGI.overall_mapping_stats.txt",
+        artifacts_mapping_stats = "{output_folder}/card/reads/{tag}_RGI.artifacts_mapping_stats.txt",
+        reference_mapping_stats = "{output_folder}/card/reads/{tag}_RGI.reference_mapping_stats.txt"
     threads:
         # Read the number of threads from config.yaml.
         config["card"]["threads"]
     params:
+        card_resource_identity=lambda wildcards: rgi_detection_resource_identity("reads"),
         # Directory containing the local CARD database.
         card_dir = config["card"]["database_path"],
 
@@ -254,280 +306,42 @@ rule rgi_reads:
             --local
         """
 
-# Convert contig-based CARD/RGI resistance gene detections into the standardized hAMRonization TSV format.
-rule hamronize_rgi_contig:
-    input:
-        # Original RGI results generated from assembled scaffolds.
-        "{output_folder}/card/contig/{tag}_RGI.txt"
-    output:
-        # Standardized RGI results for each sample.
-        "{output_folder}/hamronized/rgi/contig/{tag}.tsv"
-    params:
-        # Record the RGI software version and CARD database version.
-        software_version = config["hamronization"]["rgi_software_version"],
-        database_version = config["card"]["database_version"]
-    shell:
-        """
-        # Create the output directory if it does not exist.
-        mkdir -p "$(dirname "{output}")"
+# Sample workflow resources without making monitoring failures fatal.
+onstart:
+    global _amr_performance_monitor
+    _amr_performance_monitor = None
+    try:
+        import runpy
+        from pathlib import Path
 
-        # Convert RGI results into the hAMRonization TSV format.
-        conda run --no-capture-output -n hamronization \
-            hamronize rgi \
-            "{input}" \
-            --format tsv \
-            --output "{output}" \
-            --analysis_software_version {params.software_version} \
-            --reference_database_version {params.database_version} \
-            --input_file_name {wildcards.tag}_contigs
-        """
-
-
-# Convert read-based CARD/RGI results into the standardized hAMRonization format and add coverage depth information.
-rule hamronize_rgi_reads:
-    input:
-        # Gene-level detections and allele-level mapping statistics from RGI bwt.
-        gene_mapping = "{output_folder}/card/reads/{tag}_RGI.gene_mapping_data.txt",
-        allele_mapping = "{output_folder}/card/reads/{tag}_RGI.allele_mapping_data.txt"
-    output:
-        # Final standardized TSV with additional coverage depth information.
-        "{output_folder}/hamronized/rgi/reads/{tag}.tsv"
-    params:
-        # Record the RGI software version and CARD database version.
-        software_version = config["hamronization"]["rgi_software_version"],
-        database_version = config["card"]["database_version"]
-    run:
-        import pandas as pd
-        import os
-
-        # Define a temporary file for the initial hAMRonization output.
-        raw_output = str(output[0]) + ".raw"
-
-        # Create the output directory if necessary.
-        os.makedirs(os.path.dirname(str(output[0])), exist_ok=True)
-
-        # Standardize the RGI gene-mapping results using hAMRonization.
-        shell("""
-            conda run --no-capture-output -n hamronization \
-                hamronize rgi \
-                "{input.gene_mapping}" \
-                --format tsv \
-                --output "{raw_output}" \
-                --analysis_software_version {params.software_version} \
-                --reference_database_version {params.database_version} \
-                --input_file_name {wildcards.tag}_reads
-        """)
-
-        # Read the standardized results while preserving accession identifiers as strings.
-        gene_df = pd.read_csv(
-            raw_output, sep="\t",
-            dtype={"reference_accession": "string"}
+        monitor_path = (
+            Path(workflow.basedir)
+            / "workflow/setup/performance_monitor.py"
         )
 
-        # Read the allele-mapping results containing coverage depth information.
-        allele_df = pd.read_csv(
-            input.allele_mapping, sep="\t",
-            dtype={"ARO Accession": "string"}
-        )
+        monitor_class = runpy.run_path(
+            str(monitor_path)
+        )["PerformanceMonitor"]
 
-        # Require unique ARO accessions to avoid ambiguous depth assignments.
-        if allele_df["ARO Accession"].duplicated().any():
-            raise ValueError(
-                f"Duplicate ARO accessions in {input.allele_mapping}"
-            )
+        _amr_performance_monitor = monitor_class()
+    except Exception as error:
+        print("Performance monitoring unavailable:", error)
 
-        # Create a lookup table linking each ARO accession to its depth.
-        depth_map = allele_df.set_index("ARO Accession")["Depth"]
+onsuccess:
+    try:
+        monitor = globals().get("_amr_performance_monitor")
+        if monitor is not None:
+            monitor.finish("successful", log)
+    except Exception as error:
+        print("Performance summary unavailable:", error)
 
-        # Add coverage depth to standardized detections by matching ARO accessions.
-        gene_df["coverage_depth"] = (
-            gene_df["reference_accession"].map(depth_map)
-        )
+onerror:
+    try:
+        monitor = globals().get("_amr_performance_monitor")
+        if monitor is not None:
+            monitor.finish("failed", log)
+    except Exception as error:
+        print("Performance summary unavailable:", error)
 
-        # Save the enriched standardized results and remove the temporary file.
-        gene_df.to_csv(output[0], sep="\t", index=False)
-        os.remove(raw_output)
-
-
-# Summarize standardized AMR detections from StarAMR and CARD/RGI for each sample, producing both tabular and interactive reports.
-rule hamronize_summary_per_sample:
-    input:
-        # Standardized results from the three analysis approaches.
-        staramr = output_folder + "/hamronized/staramr/{tag}.tsv",
-        rgi_contig = output_folder + "/hamronized/rgi/contig/{tag}.tsv",
-        rgi_reads = output_folder + "/hamronized/rgi/reads/{tag}.tsv"
-    output:
-        # Per-sample TSV and interactive HTML summaries.
-        tsv = output_folder + "/hamronized/summary/per_sample/{tag}.tsv",
-        html = output_folder + "/hamronized/summary/per_sample/{tag}.html"
-    shell:
-        """
-        # Create the directory for per-sample summaries.
-        mkdir -p "$(dirname "{output.tsv}")"
-
-        # Generate a tabular TSV summary of the three analysis outputs.
-        conda run --no-capture-output -n hamronization \
-            hamronize summarize -t tsv \
-            -o "{output.tsv}" \
-            "{input.staramr}" "{input.rgi_contig}" "{input.rgi_reads}"
-
-        # Generate an interactive HTML summary of the same results.
-        conda run --no-capture-output -n hamronization \
-            hamronize summarize -t interactive \
-            -o "{output.html}" \
-            "{input.staramr}" "{input.rgi_contig}" "{input.rgi_reads}"
-        """
-
-
-# Generate a combined hAMRonization summary across all samples.
-rule hamronize_summary:
-    input:
-        # Collect standardized StarAMR, RGI contig and RGI read results.
-        expand(output_folder + "/hamronized/staramr/{tag}.tsv", tag=tags)
-        + expand(output_folder + "/hamronized/rgi/contig/{tag}.tsv", tag=tags)
-        + expand(output_folder + "/hamronized/rgi/reads/{tag}.tsv", tag=tags)
-
-    output:
-        # Combined TSV and interactive HTML summaries.
-        tsv = output_folder + "/hamronized/summary/combined_report.tsv",
-        html = output_folder + "/hamronized/summary/combined_report.html"
-
-    shell:
-        """
-        # Create the summary output directory if necessary.
-        mkdir -p "$(dirname "{output.tsv}")"
-
-        # Generate a combined tabular report from all input files.
-        conda run --no-capture-output -n hamronization \
-            hamronize summarize -t tsv \
-            -o "{output.tsv}" {input:q}
-
-        # Generate an interactive HTML report from the same inputs.
-        conda run --no-capture-output -n hamronization \
-            hamronize summarize -t interactive \
-            -o "{output.html}" {input:q}
-        """
-
-
-# Extract scaffolds associated with resistance gene detections identified by StarAMR/ResFinder for downstream taxonomic analysis. Should upgrade to RGI!
-rule select:
-    input:
-        # Assembled scaffolds from metaSPAdes.
-        metaspades = "{output_folder}/{tag}_metaspades/scaffolds.fasta",
-
-        # Resistance gene detections reported by StarAMR/ResFinder.
-        resistances = "{output_folder}/{tag}_staramr/resfinder.tsv"
-    output:
-        # FASTA containing only resistance-associated scaffolds.
-        resistance_scaffolds = "{output_folder}/{tag}_resistance_scaffolds.fasta"
-    shell:
-        """
-        # Extract matching scaffold sequences using the custom Python script.
-        python "{scripts_dir}/select_scaffolds.py" "{input.metaspades}" "{input.resistances}" "{output.resistance_scaffolds}"
-        """
-
-# Assign taxonomic classifications to resistance-associated scaffolds using Kraken2 and the configured reference database.
-rule kraken:
-    input:
-        # FASTA containing scaffolds selected using StarAMR/ResFinder detections.
-        resistance_scaffolds = "{output_folder}/{tag}_resistance_scaffolds.fasta",
-
-        # Path to the local Kraken2 reference database.
-        kraken2_db = config["kraken2"]["db"]
-    output:
-        # Kraken2 classification results for each sample.
-        kraken2_out = "{output_folder}/{tag}_kraken2_results.txt"
-    threads:
-        # Read the number of threads from config.yaml.
-        config['kraken2']['threads']
-    shell:
-        """
-        # Check whether the FASTA contains at least one sequence header.
-        if grep -q '^>' "{input.resistance_scaffolds}"; then
-
-            # Classify the resistance-associated scaffolds using Kraken2.
-            kraken2 --output "{output.kraken2_out}" --db "{input.kraken2_db}" --threads {threads} "{input.resistance_scaffolds}"
-        else
-
-            # Create an empty output file if no scaffolds are available.
-            : > "{output.kraken2_out}"
-            echo "No resistance-associated scaffolds; skipping Kraken2."
-        fi
-        """
-
-
-
-# Compare resistance-associated scaffolds against a nucleotide reference database using BLASTn to provide sequence similarity evidence.
-rule blast:
-    input:
-        # FASTA containing scaffolds selected using StarAMR/ResFinder detections.
-        resistance_scaffolds = "{output_folder}/{tag}_resistance_scaffolds.fasta"
-
-    output:
-        # Tab-separated BLAST alignment results for each sample.
-        blast_out = "{output_folder}/{tag}_blast_results.txt"
-
-    threads:
-        # Read the number of threads from config.yaml.
-        config['blast']['threads']
-
-    params:
-        # Read BLAST parameters from config.yaml.
-        evalue = config["blast"]["e-value"],
-        blast_db = config["blast"]["db"],
-        max_target = config["blast"]["max_target"]
-
-    shell:
-        """
-        # Check whether the FASTA contains at least one sequence header.
-        if grep -q '^>' "{input.resistance_scaffolds}"; then
-
-            # Run BLASTn and save selected alignment fields in tabular format.
-            blastn \
-                -query "{input.resistance_scaffolds}" \
-                -db "{params.blast_db}" \
-                -out "{output.blast_out}" \
-                -evalue {params.evalue} \
-                -outfmt "6 qseqid sseqid stitle pident length qstart qend sstart send evalue bitscore" \
-                -num_threads {threads} \
-                -max_hsps 1 \
-                -max_target_seqs {params.max_target}
-
-        else
-
-            # Create an empty result file if no scaffolds are available.
-            : > "{output.blast_out}"
-            echo "No resistance-associated scaffolds; skipping BLAST."
-        fi
-        """
-
-
-# Combine StarAMR/ResFinder resistance gene detections with Kraken2 taxonomic classifications and BLAST sequence matches.
-rule collect:
-    input:
-        # ResFinder results identifying resistance-associated scaffolds.
-        resistance_scaffolds = "{output_folder}/{tag}_staramr/resfinder.tsv",
-
-        # Kraken2 taxonomic classification results.
-        kraken2_out = "{output_folder}/{tag}_kraken2_results.txt",
-
-        # BLASTn sequence similarity results.
-        blast_out = "{output_folder}/{tag}_blast_results.txt",
-
-        # Kraken2 database directory containing taxonomy information.
-        taxonomy = config["kraken2"]["db"]
-
-    output:
-        # Combined resistance gene and taxonomic evidence report.
-        results = "{output_folder}/{tag}_collected_kraken_blast_results.tsv"
-
-    shell:
-        """
-        # Merge the results using the custom collection script.
-        python "{scripts_dir}/improved_collect.py" \
-            "{input.resistance_scaffolds}" \
-            "{input.kraken2_out}" \
-            "{input.taxonomy}" \
-            "{input.blast_out}" \
-            "{output.results}"
-        """
+# Optional standardized AMR interoperability exports.
+include: "workflow/hamronization.smk"

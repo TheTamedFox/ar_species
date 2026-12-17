@@ -30,3 +30,16 @@ Thumbs.db
 
 # Local, run-specific sample list
 /samples.csv
+
+# Local, installation-specific configuration
+/config.yaml
+
+# Internal development and scientific QC records
+/docs/amr_inventory/
+
+# Generated CARD ontology resources and preparation provenance
+/workflow/normalization/data/card/*/aro.obo
+/workflow/normalization/data/card/*/aro.preparation.json
+
+# Retired historical prepared ontology
+/workflow/normalization/data/aro.obo

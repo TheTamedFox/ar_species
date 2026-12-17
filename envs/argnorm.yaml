@@ -1,5 +1,5 @@
-# Conda environment for AMR annotation normalization using argNorm.
-# Package versions reflect the working WSL installation.
+# Conda environment for AMR normalization and dual-ontology annotation.
+# Direct package pins specify intended versions and do not form a complete lockfile.
 
 name: argnorm
 
@@ -16,3 +16,9 @@ dependencies:
 
   # Tabular data processing
   - pandas=3.1.1
+
+  # Ontology parsing and preparation.
+  - pronto=2.7.4
+
+  # YAML configuration for standalone ontology preparation.
+  - pyyaml=6.0.3

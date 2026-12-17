@@ -1,5 +1,5 @@
 # Main Conda environment for the AMR Snakemake pipeline.
-# Package versions reflect the working WSL installation.
+# Direct package pins reflect the tested installation and do not form a complete lockfile.
 
 name: ar-pipeline
 
@@ -11,6 +11,7 @@ dependencies:
   # Python and workflow management
   - python=3.12.15
   - snakemake=9.24.0
+  - pyyaml=6.0.3
 
   # Metagenomic assembly and AMR detection
   - spades=4.3.0
@@ -25,3 +26,6 @@ dependencies:
   - biopython=1.88
   - pandas=3.1.0
   - openpyxl=3.1.5
+
+  # Workflow resource monitoring.
+  - psutil=7.2.2

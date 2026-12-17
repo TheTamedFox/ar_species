@@ -1,5 +1,5 @@
 # Conda environment for CARD/RGI antimicrobial resistance analysis.
-# Package versions reflect the working WSL installation.
+# Direct package pins reflect the tested installation and do not form a complete lockfile.
 
 name: rgi
 
@@ -16,3 +16,7 @@ dependencies:
 
   # Sequence alignment used for contig-based RGI analysis
   - blast=2.16.0
+
+  # Python runtime and sequence evidence processing.
+  - python=3.13.18
+  - biopython=1.88

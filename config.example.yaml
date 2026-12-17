@@ -1,0 +1,127 @@
+# ============================================================
+# AMR pipeline - Example configuration
+# ============================================================
+#
+# Copy this file to config.yaml and configure it for the local system.
+# The workflow reads config.yaml during normal execution.
+# Database resources are installed separately from the pipeline.
+#
+# Recommended external database organization:
+#
+# AMR_databases/
+#   kraken2/
+#     standard/
+#     pluspf/
+#     custom/
+#   blast/
+#     ref_prok_rep_genomes/
+#     core_nt/
+#     custom/
+#   card/
+#     4.0.2/
+#     other_release/
+#
+# This layout is illustrative, and only selected databases are required.
+# Keep large database resources outside the Git repository.
+#
+# Set the common database root before running Snakemake.
+# Example:
+#   export AMR_DATABASES="/path/to/AMR_databases"
+#
+# Alternatively, replace each database path with its local absolute path.
+# Individual databases do not need to share a common parent directory.
+# The workflow does not automatically select or download databases.
+#
+# Record the exact database releases and builds used for each analysis.
+# Different resources must not be assumed scientifically equivalent.
+# Review analytical parameters before changing them.
+# Set per-job thread allocations and limit total concurrency with Snakemake --cores.
+
+
+# Read inputs, sample list and outputs relative to the Snakemake working directory unless absolute.
+all:
+  # Directory containing paired-end FASTQ input files.
+  input_fp: "inputs"
+
+  # Directory containing generated pipeline outputs.
+  output_folder: "amr"
+
+  # Headerless CSV containing one full sequencing tag per row.
+  samplelist_fp: "samples.csv"
+
+  # Helper scripts and templates relative to the repository.
+  scripts: "scripts"
+
+
+# metaSPAdes assembly.
+metaspades:
+  threads: 6
+
+
+# StarAMR resistance determinant detection.
+staramr:
+  threads: 4
+
+
+# Kraken2 taxonomic classification.
+kraken2:
+  # Select the installed Kraken2 database directory.
+  # Standard, PlusPF or compatible custom databases may be used.
+  # Required classification files: hash.k2d, opts.k2d and taxo.k2d.
+  # Matching NCBI names.dmp and nodes.dmp files must also be available.
+  # Taxonomy files may reside in the database root or taxonomy/.
+  # Use taxonomy resources appropriate for the selected database build.
+  db: "${AMR_DATABASES}/kraken2/standard"
+
+  threads: 4
+
+
+# BLASTn sequence similarity analysis.
+blast:
+  # Select a compatible nucleotide database prefix.
+  # A prefix is not a directory or an individual index filename.
+  #
+  # Example alternatives:
+  #   ${AMR_DATABASES}/blast/core_nt/core_nt
+  #   ${AMR_DATABASES}/blast/custom/my_database
+  #
+  # All required database volumes and index components must be available.
+  # The database must support blastn searches and blastdbcmd queries.
+  # Reference accessions and taxonomic metadata support reference matching and taxonomy assessment.
+  # Missing metadata may limit assessment or prevent compatibility.
+  # Alternative database builds require compatibility QC.
+  db: "${AMR_DATABASES}/blast/ref_prok_rep_genomes/ref_prok_rep_genomes"
+
+  # Expectation-value limit for the BLAST search, not an AMR detection threshold.
+  e-value: "1e-5"
+
+  # Maximum number of target sequences requested from BLAST.
+  max_target: 5
+
+  threads: 4
+
+
+# CARD/RGI resistance determinant detection.
+card:
+  # Select the directory containing the locally loaded CARD installation.
+  # This directory must contain localDB/ and the supporting release files.
+  # The workflow detects the loaded release from RGI metadata.
+  # Use the corresponding official CARD data and ontology archives.
+  # CARD 4.0.2 is the current tested release, not a required directory name.
+  # New releases require compatibility and scientific correspondence QC.
+  database_path: "${AMR_DATABASES}/card/4.0.2"
+
+  # Optional expected SHA256 checksums for ontology preparation.
+  # Supply the checksums corresponding to the selected CARD release.
+  # Each checksum must contain exactly 64 hexadecimal characters.
+  # Omit these settings when no independently established reference exists.
+  #
+  # ontology_source_sha256: "<expected original ontology SHA256>"
+  # ontology_prepared_sha256: "<expected prepared ontology SHA256>"
+  #
+  # These checksums are verified when the preparation rule executes.
+  # Existing prepared resources are not automatically reverified at startup.
+  # Preserve historical manifests before explicitly regenerating resources.
+  # Do not reuse expected checksums from a different CARD release.
+
+  threads: 4

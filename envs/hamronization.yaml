@@ -1,3 +1,6 @@
+# Conda environment for optional hAMRonization interoperability exports.
+# Direct package pins reflect the tested installation and do not form a complete lockfile.
+
 name: hamronization
 
 channels:
